@@ -38,6 +38,7 @@ type Layout struct {
 	processView  *ProcessView
 	logsView     *LogsView
 	processModel *model.ProcessTable
+	history      *model.History
 	cmdBar       *CommandBar
 	flashWidget  *ui.FlashWidget
 	crumbs       *tview.TextView
@@ -57,8 +58,12 @@ type Layout struct {
 	// pm2Version is set once at startup; read on the poll goroutine.
 	pm2Version string
 	hostname   string
-	// prevProcs is only touched on the watcher's poll goroutine.
-	prevProcs map[int]procSnapshot
+	// prevProcs, restartFlash, pm2Down and lastProcs are only touched on
+	// the watcher's poll goroutine.
+	prevProcs    map[int]procSnapshot
+	restartFlash map[int]restartThrottle
+	pm2Down      bool
+	lastProcs    []pm2.Process
 	// windowTitle is the last title pushed to the terminal; only touched on
 	// the watcher's poll goroutine.
 	windowTitle string
@@ -68,6 +73,15 @@ type procSnapshot struct {
 	status   string
 	restarts int
 }
+
+// restartThrottle limits restart flashes for a crash-looping instance.
+type restartThrottle struct {
+	last       time.Time
+	suppressed int // restarts since the last flash
+}
+
+// restartFlashEvery is the minimum gap between restart flashes per instance.
+const restartFlashEvery = 10 * time.Second
 
 // NewLayout creates the main application layout. cfgWarn, if non-nil, is
 // surfaced as a flash once the UI is up (config problems fall back to
@@ -91,6 +105,7 @@ func NewLayout(cfg config.Config, cfgWarn error, version string) *Layout {
 		processView:  processView,
 		logsView:     logsView,
 		processModel: processModel,
+		history:      model.NewHistory(),
 		flashWidget:  flashWidget,
 		cfg:          cfg,
 		version:      version,
@@ -107,6 +122,12 @@ func NewLayout(cfg config.Config, cfgWarn error, version string) *Layout {
 func (l *Layout) Run() error {
 	initialized := false
 	l.watcher.OnUpdate(func(procs []pm2.Process) {
+		if l.pm2Down {
+			l.pm2Down = false
+			l.app.QueueUpdateDraw(func() { l.Flash(ui.FlashInfo, "Reconnected to pm2") })
+		}
+		l.lastProcs = procs
+		l.history.Record(procs)
 		l.processModel.Update(procs)
 		l.updateWindowTitle(procs)
 		l.updateContext(procs)
@@ -129,10 +150,17 @@ func (l *Layout) Run() error {
 		l.refreshDetail(procs)
 	})
 
+	// Errors flash once when pm2 becomes unreachable (not every poll); the
+	// header keeps showing it until a poll succeeds.
 	l.watcher.OnError(func(err error) {
-		l.app.QueueUpdateDraw(func() {
-			l.Flash(ui.FlashError, fmt.Sprintf("PM2: %v", err))
-		})
+		first := !l.pm2Down
+		l.pm2Down = true
+		l.updateContext(l.lastProcs)
+		if first {
+			l.app.QueueUpdateDraw(func() {
+				l.Flash(ui.FlashError, fmt.Sprintf("PM2 unreachable: %v", firstLine(err.Error())))
+			})
+		}
 	})
 
 	l.processModel.OnChange(func(procs []pm2.Process) {
@@ -232,7 +260,7 @@ func (l *Layout) wireActions() {
 	})
 
 	l.processView.SetOnDescribe(func(proc pm2.Process) {
-		l.openDetail(pageDescribe, proc.PM2ID, newDescribeView(proc))
+		l.openDetail(pageDescribe, proc.PM2ID, newDescribeView(proc, l.history.Get(proc.PM2ID)))
 	})
 	l.processView.SetOnRaw(func(proc pm2.Process) {
 		l.openDetail(pageRaw, proc.PM2ID, newRawView(proc))
@@ -507,7 +535,7 @@ func (l *Layout) setupGlobalKeys() {
 				if front != pageHelp && (isRune('i') || isRune('y')) {
 					if p, ok := l.processModel.ByID(l.detailID); ok {
 						if isRune('i') {
-							l.openDetail(pageDescribe, p.PM2ID, newDescribeView(p))
+							l.openDetail(pageDescribe, p.PM2ID, newDescribeView(p, l.history.Get(p.PM2ID)))
 						} else {
 							l.openDetail(pageRaw, p.PM2ID, newRawView(p))
 						}
@@ -786,7 +814,7 @@ func (l *Layout) refreshDetail(procs []pm2.Process) {
 		}
 		for _, p := range procs {
 			if p.PM2ID == l.detailID {
-				l.detailView.SetText(describeText(p))
+				l.detailView.SetText(describeText(p, l.history.Get(p.PM2ID)))
 				return
 			}
 		}
@@ -892,11 +920,18 @@ func (l *Layout) notifyStateChanges(procs []pm2.Process) (setChanged bool) {
 		case snap.status == pm2.StatusErrored && prev.status != pm2.StatusErrored:
 			notes = append(notes, note{ui.FlashError, fmt.Sprintf("%s errored", label)})
 		case snap.restarts > prev.restarts:
-			notes = append(notes, note{ui.FlashWarn, fmt.Sprintf("%s restarted (↺ %d)", label, snap.restarts)})
+			if msg, ok := l.throttleRestart(p.PM2ID, label, snap.restarts-prev.restarts, snap.restarts, time.Now()); ok {
+				notes = append(notes, note{ui.FlashWarn, msg})
+			}
 		}
 	}
 	if len(next) != len(l.prevProcs) {
 		setChanged = true
+	}
+	for id := range l.restartFlash {
+		if _, ok := next[id]; !ok {
+			delete(l.restartFlash, id)
+		}
 	}
 	l.prevProcs = next
 
@@ -910,6 +945,34 @@ func (l *Layout) notifyStateChanges(procs []pm2.Process) (setChanged bool) {
 	return setChanged
 }
 
+// throttleRestart decides whether a restart of instance id gets a flash: at
+// most one per restartFlashEvery, folding the restarts in between into the
+// next message. Poll goroutine only.
+func (l *Layout) throttleRestart(id int, label string, delta, total int, now time.Time) (string, bool) {
+	if l.restartFlash == nil {
+		l.restartFlash = make(map[int]restartThrottle)
+	}
+	t := l.restartFlash[id]
+	t.suppressed += delta
+	if !t.last.IsZero() && now.Sub(t.last) < restartFlashEvery {
+		l.restartFlash[id] = t
+		return "", false
+	}
+	msg := fmt.Sprintf("%s restarted (↺ %d)", label, total)
+	if t.suppressed > 1 {
+		msg = fmt.Sprintf("%s restarted %d× (↺ %d) — crash loop?", label, t.suppressed, total)
+	}
+	l.restartFlash[id] = restartThrottle{last: now}
+	return msg, true
+}
+
+func firstLine(s string) string {
+	if i := strings.IndexByte(s, '\n'); i >= 0 {
+		return s[:i]
+	}
+	return s
+}
+
 // updateContext refreshes the header's k9s-style context line. Poll goroutine.
 func (l *Layout) updateContext(procs []pm2.Process) {
 	var cpu float64
@@ -920,10 +983,14 @@ func (l *Layout) updateContext(procs []pm2.Process) {
 	}
 	total := pm2.Process{Monit: pm2.Monit{Memory: mem}}
 	transport := l.client.Transport()
+	down := l.pm2Down
 	l.app.QueueUpdateDraw(func() {
 		ver := l.pm2Version
 		if ver != "" && transport != "" {
 			ver += " (" + transport + ")"
+		}
+		if down {
+			ver = "unreachable"
 		}
 		l.processView.SetContext(contextLine(l.hostname, ver, l.version, cpu, total.FormatMemory(), l.cfg.ReadOnly))
 		l.updateCrumbs()
@@ -937,9 +1004,13 @@ func contextLine(host, pm2Ver, uiVer string, cpu float64, mem string, readOnly b
 		}
 		return fmt.Sprintf("[orange]%s:[-] [white::b]%s[-::-]", k, tview.Escape(v))
 	}
+	pm2Field := field("PM2", pm2Ver)
+	if pm2Ver == "unreachable" {
+		pm2Field = "[orange]PM2:[-] [red::b]unreachable[-::-]"
+	}
 	parts := []string{
 		field("Host", host),
-		field("PM2", pm2Ver),
+		pm2Field,
 		field("pm2ui", uiVer),
 		field("CPU", fmt.Sprintf("%.1f%%", cpu)),
 		field("MEM", mem),

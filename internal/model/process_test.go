@@ -140,3 +140,32 @@ func TestSetSortDoesNotNotify(t *testing.T) {
 		t.Fatalf("direction not toggled: %v", names(got))
 	}
 }
+
+func TestHistory(t *testing.T) {
+	h := NewHistory()
+	for i := range HistoryLen + 5 {
+		h.Record([]pm2.Process{{PM2ID: 1, Monit: pm2.Monit{CPU: float64(i)}}})
+	}
+	s := h.Get(1)
+	if len(s) != HistoryLen || s[len(s)-1].CPU != float64(HistoryLen+4) {
+		t.Fatalf("len %d last %v", len(s), s[len(s)-1])
+	}
+	h.Record([]pm2.Process{{PM2ID: 2}})
+	if len(h.Get(1)) != 0 {
+		t.Error("vanished process kept history")
+	}
+}
+
+func TestSortByStatusSeverity(t *testing.T) {
+	pt := NewProcessTable()
+	mk := func(id int, status string) pm2.Process {
+		p := pm2.Process{Name: status, PM2ID: id}
+		p.PM2Env.Status = status
+		return p
+	}
+	pt.Update([]pm2.Process{mk(0, "online"), mk(1, "stopped"), mk(2, "errored"), mk(3, "waiting restart")})
+	pt.SetSort(SortByStatus)
+	if got := names(pt.Processes()); !equal(got, []string{"errored", "waiting restart", "stopped", "online"}) {
+		t.Errorf("status order = %v", got)
+	}
+}

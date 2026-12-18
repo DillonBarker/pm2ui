@@ -53,17 +53,24 @@ func (c *Client) Transport() string { return c.transport.Load().(string) }
 
 // List returns the process list, preferring the RPC socket.
 func (c *Client) List() ([]Process, error) {
+	var rpcErr error
 	if c.rpc != nil {
-		if procs, err := c.rpc.List(); err == nil {
+		procs, err := c.rpc.List()
+		if err == nil {
 			c.transport.Store(TransportRPC)
 			return procs, nil
 		}
+		rpcErr = err
 	}
 	procs, err := c.listCLI()
-	if err == nil {
-		c.transport.Store(TransportCLI)
+	if err != nil {
+		if rpcErr != nil {
+			return nil, fmt.Errorf("daemon socket: %v; %w", rpcErr, err)
+		}
+		return nil, err
 	}
-	return procs, err
+	c.transport.Store(TransportCLI)
+	return procs, nil
 }
 
 // listCLI runs `pm2 jlist` and returns parsed processes.

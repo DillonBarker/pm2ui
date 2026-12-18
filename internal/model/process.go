@@ -222,7 +222,8 @@ func (pt *ProcessTable) recompute() {
 		case SortByName:
 			less = strings.ToLower(a.Name) < strings.ToLower(b.Name)
 		case SortByStatus:
-			less = a.PM2Env.Status < b.PM2Env.Status
+			ra, rb := pm2.StatusRank(a.PM2Env.Status), pm2.StatusRank(b.PM2Env.Status)
+			less = ra < rb || (ra == rb && a.PM2Env.Status < b.PM2Env.Status)
 		case SortByPID:
 			less = a.PID < b.PID
 		case SortByCPU:

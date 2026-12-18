@@ -41,22 +41,24 @@ func (f *FlashWidget) SetApp(app *tview.Application) {
 	f.app = app
 }
 
-// Show displays a flash message that auto-clears after 3 seconds. Must be
+// Show displays a flash message that auto-clears (3s info, 5s warn, 8s
+// error). Must be
 // called from the event loop.
 func (f *FlashWidget) Show(level FlashLevel, msg string) {
-	color := "green"
+	// Problems stay up longer than confirmations so they aren't missed.
+	color, ttl := "green", 3*time.Second
 	switch level {
 	case FlashWarn:
-		color = "yellow"
+		color, ttl = "yellow", 5*time.Second
 	case FlashError:
-		color = "red"
+		color, ttl = "red", 8*time.Second
 	}
 	f.SetText(fmt.Sprintf("[%s]%s[-]", color, msg))
 
 	f.gen++
 	gen := f.gen
 	go func() {
-		time.Sleep(3 * time.Second)
+		time.Sleep(ttl)
 		if f.app != nil {
 			f.app.QueueUpdateDraw(func() {
 				if gen == f.gen { // don't clear a newer message

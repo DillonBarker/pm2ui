@@ -14,7 +14,8 @@ A terminal UI for [PM2](https://pm2.keymetrics.io/) — manage your processes wi
 - **Edit** — open a process's script in `$VISUAL`/`$EDITOR` without leaving the UI (`e`)
 - **Command mode** — `:restart api`, `:scale api 4`, `:logs worker`, `:ns prod`… with Tab completion and ↑/↓ history
 - **Read-only mode** — `--readonly` for looking around production safely
-- **Crash alerts** — flash notifications when a service errors or its restart count climbs
+- **Crash alerts** — flash notifications when a service errors or its restart count climbs; crash loops are folded into one alert every 10s instead of one per poll
+- **Trends** — the describe view shows CPU and memory sparklines over the last 60 polls
 - **Tab-title status** — terminal window/tab title tracks the whole set (`pm2ui ●6 ✖api,worker`), so a background tab still shows what's down
 - **Log tools** — pause, timestamped marks, fullscreen, save to file, history depth presets
 - **Describe view** — live per-process detail (script path, versions, log paths, stats)
@@ -116,7 +117,7 @@ actions apply to **all selected** instances.
 |-----------|------------------|
 | `Shift+I` | Sort by ID       |
 | `Shift+N` | Sort by name     |
-| `Shift+S` | Sort by status   |
+| `Shift+S` | Sort by status (errored first) |
 | `Shift+P` | Sort by PID      |
 | `Shift+C` | Sort by CPU      |
 | `Shift+M` | Sort by memory   |

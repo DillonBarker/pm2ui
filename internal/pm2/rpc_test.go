@@ -325,3 +325,12 @@ func TestClientFallsBackToCLI(t *testing.T) {
 		t.Fatalf("after daemon up: %+v, %v, transport %q", procs, err, c.Transport())
 	}
 }
+
+func TestClientErrorMentionsBothPaths(t *testing.T) {
+	t.Setenv("PATH", t.TempDir()) // no pm2 CLI
+	t.Setenv("PM2_HOME", shortDir(t))
+	_, err := NewClient(true).List()
+	if err == nil || !strings.Contains(err.Error(), "daemon socket") || !strings.Contains(err.Error(), "pm2 jlist") {
+		t.Fatalf("err = %v", err)
+	}
+}

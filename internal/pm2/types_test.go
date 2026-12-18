@@ -3,6 +3,7 @@ package pm2
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestFormatMemory(t *testing.T) {
@@ -72,6 +73,24 @@ func TestLogSources(t *testing.T) {
 	for id, w := range map[int]string{0: "web", 1: "api#1", 2: "api#2", 3: "worker", 4: "worker"} {
 		if labels[id] != w {
 			t.Errorf("labels[%d] = %q, want %q", id, labels[id], w)
+		}
+	}
+}
+
+func TestFormatUptimeJustStarted(t *testing.T) {
+	p := Process{}
+	p.PM2Env.Status = StatusOnline
+	p.PM2Env.PMUptime = time.Now().Add(500 * time.Millisecond).UnixMilli() // clock skew
+	if got := p.FormatUptime(); got != "0m0s" {
+		t.Errorf("FormatUptime = %q, want 0m0s", got)
+	}
+}
+
+func TestStatusRank(t *testing.T) {
+	order := []string{StatusErrored, StatusWaitingRestart, StatusStopping, StatusLaunching, StatusStopped, StatusOneLaunch, "weird", StatusOnline}
+	for i := 1; i < len(order); i++ {
+		if StatusRank(order[i-1]) >= StatusRank(order[i]) {
+			t.Errorf("%s should rank before %s", order[i-1], order[i])
 		}
 	}
 }

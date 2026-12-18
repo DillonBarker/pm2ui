@@ -69,14 +69,16 @@ func (s *StatusBar) SetContext(text string) {
 // filtered is the currently visible (post-filter) list; total is the
 // unfiltered count; ns is the active namespace scope ("" = all).
 func (s *StatusBar) Update(filtered []pm2.Process, total int, filter, ns string) {
-	var online, errored, stopped int
+	var online, errored, stopped, pending int
 	for _, p := range filtered {
-		switch p.PM2Env.Status {
-		case pm2.StatusOnline:
+		switch {
+		case p.PM2Env.Status == pm2.StatusOnline:
 			online++
-		case pm2.StatusErrored:
+		case p.PM2Env.Status == pm2.StatusErrored:
 			errored++
-		case pm2.StatusStopped:
+		case pm2.IsTransitional(p.PM2Env.Status):
+			pending++
+		default: // stopped, one-launch-status
 			stopped++
 		}
 	}
@@ -89,6 +91,9 @@ func (s *StatusBar) Update(filtered []pm2.Process, total int, filter, ns string)
 	}
 	text := fmt.Sprintf("Processes: %s  [green::b]Online: %d[-::-]  [red::b]Errored: %d[-::-]  [gray]Stopped: %d[-]",
 		processCount, online, errored, stopped)
+	if pending > 0 {
+		text += fmt.Sprintf("  [orange::b]Restarting: %d[-::-]", pending)
+	}
 
 	if ns != "" {
 		text += fmt.Sprintf("  ns: [aqua]%s[-]", tview.Escape(ns))

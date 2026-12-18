@@ -43,6 +43,7 @@ type PM2Env struct {
 	Version          string `json:"version"`
 	Autorestart      bool   `json:"autorestart"`
 	Instances        any    `json:"instances"` // number or "max"
+	ExitCode         *int   `json:"exit_code"`
 }
 
 // ModeLabel is the short exec mode for the table: "fork", or "cluster".
@@ -64,7 +65,39 @@ const (
 	StatusErrored   = "errored"
 	StatusStopping  = "stopping"
 	StatusLaunching = "launching"
+	// StatusWaitingRestart is a crashed process in its restart delay.
+	StatusWaitingRestart = "waiting restart"
+	// StatusOneLaunch is a process that ran once and exited (autorestart off).
+	StatusOneLaunch = "one-launch-status"
 )
+
+// StatusRank orders statuses by how much attention they need: errored
+// first, online last. Used for sorting.
+func StatusRank(s string) int {
+	switch s {
+	case StatusErrored:
+		return 0
+	case StatusWaitingRestart:
+		return 1
+	case StatusStopping:
+		return 2
+	case StatusLaunching:
+		return 3
+	case StatusStopped:
+		return 4
+	case StatusOneLaunch:
+		return 5
+	case StatusOnline:
+		return 7
+	default:
+		return 6
+	}
+}
+
+// IsTransitional reports a status on its way somewhere else.
+func IsTransitional(s string) bool {
+	return s == StatusWaitingRestart || s == StatusLaunching || s == StatusStopping
+}
 
 // Uptime returns the duration since the process was started.
 func (p *Process) Uptime() time.Duration {
@@ -100,10 +133,7 @@ func (p *Process) FormatUptime() string {
 	if p.PM2Env.Status != StatusOnline {
 		return "-"
 	}
-	d := p.Uptime()
-	if d <= 0 {
-		return "-"
-	}
+	d := max(p.Uptime(), 0) // a just-started process can read as slightly negative
 
 	days := int(d.Hours()) / 24
 	hours := int(d.Hours()) % 24

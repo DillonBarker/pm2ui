@@ -555,6 +555,10 @@ func statusToColor(status string) string {
 		return "yellow"
 	case pm2.StatusLaunching:
 		return "blue"
+	case pm2.StatusWaitingRestart:
+		return "orange"
+	case pm2.StatusOneLaunch:
+		return "gray"
 	default:
 		return "white"
 	}
