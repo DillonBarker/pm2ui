@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 )
 
@@ -15,16 +16,58 @@ const (
 	bulkCmdTimeout = 30 * time.Second // For operations that affect all processes
 )
 
-// Client wraps PM2 CLI commands.
-type Client struct{}
+// Transport names how the last process list was fetched.
+const (
+	TransportRPC = "rpc" // native socket to the daemon
+	TransportCLI = "cli" // `pm2 jlist` subprocess
+)
 
-// NewClient creates a new PM2 client.
-func NewClient() *Client {
-	return &Client{}
+// Client talks to pm2. Reads go over the daemon's RPC socket when possible
+// and fall back to the CLI (which also starts the daemon if it is down);
+// actions always use the CLI, which handles ecosystem files, env updates
+// and watch bookkeeping.
+type Client struct {
+	rpc       *RPCClient
+	home      string
+	transport atomic.Value // string
 }
 
-// List runs `pm2 jlist` and returns parsed processes.
+// NewClient creates a client. useRPC enables the native socket client.
+func NewClient(useRPC bool) *Client {
+	c := &Client{home: Home()}
+	if useRPC && RPCSupported() && c.home != "" {
+		c.rpc = NewRPCClient(c.home)
+	}
+	c.transport.Store("")
+	return c
+}
+
+// Home is the pm2 home directory this client reads from.
+func (c *Client) Home() string { return c.home }
+
+// RPCEnabled reports whether the native socket client is in use.
+func (c *Client) RPCEnabled() bool { return c.rpc != nil }
+
+// Transport reports how the last List call was served ("" before any).
+func (c *Client) Transport() string { return c.transport.Load().(string) }
+
+// List returns the process list, preferring the RPC socket.
 func (c *Client) List() ([]Process, error) {
+	if c.rpc != nil {
+		if procs, err := c.rpc.List(); err == nil {
+			c.transport.Store(TransportRPC)
+			return procs, nil
+		}
+	}
+	procs, err := c.listCLI()
+	if err == nil {
+		c.transport.Store(TransportCLI)
+	}
+	return procs, err
+}
+
+// listCLI runs `pm2 jlist` and returns parsed processes.
+func (c *Client) listCLI() ([]Process, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), cmdTimeout)
 	defer cancel()
 
@@ -53,8 +96,13 @@ func ParseJList(data []byte) ([]Process, error) {
 	return procs, nil
 }
 
-// Version returns the pm2 CLI version.
+// Version returns the pm2 version, from the daemon when reachable.
 func (c *Client) Version() (string, error) {
+	if c.rpc != nil {
+		if v, err := c.rpc.Version(); err == nil {
+			return v, nil
+		}
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), cmdTimeout)
 	defer cancel()
 	out, err := exec.CommandContext(ctx, "pm2", "-v").Output()
@@ -71,6 +119,8 @@ type Target string
 
 // ID targets a single process instance by pm_id.
 func ID(id int) Target { return Target(strconv.Itoa(id)) }
+
+func (t Target) String() string { return string(t) }
 
 // Restart restarts a target with --update-env to pick up env changes.
 func (c *Client) Restart(t Target) error {

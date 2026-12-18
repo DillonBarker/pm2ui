@@ -18,6 +18,7 @@ type options struct {
 	version   bool
 	readOnly  bool
 	split     bool
+	noRPC     bool
 	namespace string
 	refresh   time.Duration
 }
@@ -30,6 +31,7 @@ func parseArgs(args []string, stderr io.Writer) (options, error) {
 	fs.BoolVar(&o.version, "v", false, "print the version and exit (shorthand)")
 	fs.BoolVar(&o.readOnly, "readonly", false, "disable every action that changes pm2 state")
 	fs.BoolVar(&o.split, "split", false, "show table and logs side by side (layout: split)")
+	fs.BoolVar(&o.noRPC, "no-rpc", false, "always poll via `pm2 jlist` instead of the daemon socket")
 	fs.StringVar(&o.namespace, "namespace", "", "start scoped to a pm2 namespace")
 	fs.StringVar(&o.namespace, "n", "", "start scoped to a pm2 namespace (shorthand)")
 	fs.DurationVar(&o.refresh, "refresh", 0, "process list poll interval, e.g. 1s (overrides config)")
@@ -57,6 +59,9 @@ func (o options) apply(cfg config.Config) config.Config {
 	}
 	if o.split {
 		cfg.Split = true
+	}
+	if o.noRPC {
+		cfg.RPC = false
 	}
 	if o.namespace != "" {
 		cfg.Namespace = o.namespace

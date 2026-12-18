@@ -9,12 +9,12 @@ import (
 )
 
 func TestParseArgs(t *testing.T) {
-	o, err := parseArgs([]string{"--readonly", "-n", "prod", "--refresh", "500ms", "--split"}, io.Discard)
+	o, err := parseArgs([]string{"--readonly", "-n", "prod", "--refresh", "500ms", "--split", "--no-rpc"}, io.Discard)
 	if err != nil {
 		t.Fatal(err)
 	}
 	cfg := o.apply(config.Default())
-	if !cfg.ReadOnly || !cfg.Split || cfg.Namespace != "prod" || cfg.RefreshInterval != 500*time.Millisecond {
+	if !cfg.ReadOnly || !cfg.Split || cfg.Namespace != "prod" || cfg.RefreshInterval != 500*time.Millisecond || cfg.RPC {
 		t.Errorf("cfg = %+v", cfg)
 	}
 }

@@ -20,6 +20,7 @@ type Config struct {
 	MouseEnabled     bool          // mouse support (wheel scroll, click select)
 	WindowTitle      bool          // set the terminal window/tab title to a status summary
 	Split            bool          // show table and logs side by side instead of drill-down
+	RPC              bool          // read from the daemon socket instead of spawning `pm2 jlist`
 	ReadOnly         bool          // disable every action that changes pm2 state
 	Namespace        string        // initial namespace scope ("" = all); CLI only
 }
@@ -41,6 +42,7 @@ func Default() Config {
 		SplitRatio:       2,
 		MouseEnabled:     true,
 		WindowTitle:      true,
+		RPC:              true,
 	}
 }
 
@@ -57,6 +59,7 @@ type fileConfig struct {
 	WindowTitle      *bool  `yaml:"windowTitle"`
 	Layout           string `yaml:"layout"`
 	ReadOnly         *bool  `yaml:"readOnly"`
+	RPC              *bool  `yaml:"rpc"`
 }
 
 // Path returns the config file location: $XDG_CONFIG_HOME/pm2ui/config.yaml,
@@ -132,6 +135,9 @@ func loadFrom(path string) (Config, error) {
 	}
 	if fc.ReadOnly != nil {
 		cfg.ReadOnly = *fc.ReadOnly
+	}
+	if fc.RPC != nil {
+		cfg.RPC = *fc.RPC
 	}
 	if fc.LogBatchInterval != "" {
 		d, err := time.ParseDuration(fc.LogBatchInterval)

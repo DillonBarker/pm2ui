@@ -18,6 +18,7 @@ A terminal UI for [PM2](https://pm2.keymetrics.io/) — manage your processes wi
 - **Tab-title status** — terminal window/tab title tracks the whole set (`pm2ui ●6 ✖api,worker`), so a background tab still shows what's down
 - **Log tools** — pause, timestamped marks, fullscreen, save to file, history depth presets
 - **Describe view** — live per-process detail (script path, versions, log paths, stats)
+- **Native daemon client** — reads the process list straight from pm2's RPC socket instead of spawning `pm2 jlist` (a Node.js process) every refresh, and listens on pm2's event bus so restarts, crashes and stops show up instantly. Falls back to the CLI automatically
 - **Mouse support** and a `~/.config/pm2ui/config.yaml` for tuning
 
 ## Prerequisites
@@ -211,9 +212,20 @@ mouseEnabled: true     # click to focus/select, wheel scroll
 windowTitle: true      # summarise status in the terminal window/tab title
 layout: drilldown      # or "split" for side-by-side table + logs
 readOnly: false        # disable every action that changes pm2 state
+rpc: true              # read from pm2's socket; false = poll `pm2 jlist`
 ```
 
-Command-line flags (`--readonly`, `--split`, `-n`, `--refresh`) override the file.
+Command-line flags (`--readonly`, `--split`, `-n`, `--refresh`, `--no-rpc`) override the file.
+
+### How pm2ui talks to pm2
+
+Reads (the process list, the pm2 version) go over the daemon's own sockets in
+`$PM2_HOME` (default `~/.pm2`): `rpc.sock` for requests and `pub.sock` for
+process events — the same channels the `pm2` CLI uses. If the socket can't be
+reached (daemon not started yet, a different user, Windows), pm2ui falls back
+to `pm2 jlist`, which also starts the daemon, and switches back once the
+socket answers. The header shows which is in use (`PM2: 5.4.3 (rpc)`).
+Actions (restart, stop, scale…) always run through the `pm2` CLI.
 
 Invalid config falls back to defaults and shows a warning on start.
 

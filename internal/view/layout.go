@@ -74,7 +74,7 @@ type procSnapshot struct {
 // defaults rather than aborting).
 func NewLayout(cfg config.Config, cfgWarn error, version string) *Layout {
 	app := ui.NewApp(cfg.MouseEnabled)
-	client := pm2.NewClient()
+	client := pm2.NewClient(cfg.RPC)
 	watcher := pm2.NewWatcher(client, cfg.RefreshInterval)
 	processModel := model.NewProcessTable()
 	processModel.SetNamespace(cfg.Namespace)
@@ -169,6 +169,20 @@ func (l *Layout) Run() error {
 
 	l.watcher.Start()
 	defer l.watcher.Stop()
+
+	// With the native client, the daemon's event bus triggers an immediate
+	// refresh on restart/exit/online/stop, so status changes show without
+	// waiting for the next poll.
+	if l.client.RPCEnabled() {
+		stopEvents := make(chan struct{})
+		defer close(stopEvents)
+		events := pm2.Subscribe(l.client.Home(), stopEvents)
+		go func() {
+			for range events {
+				l.watcher.Refresh()
+			}
+		}()
+	}
 
 	if l.startupWarn != nil {
 		warn := l.startupWarn
@@ -905,8 +919,13 @@ func (l *Layout) updateContext(procs []pm2.Process) {
 		mem += p.Monit.Memory
 	}
 	total := pm2.Process{Monit: pm2.Monit{Memory: mem}}
+	transport := l.client.Transport()
 	l.app.QueueUpdateDraw(func() {
-		l.processView.SetContext(contextLine(l.hostname, l.pm2Version, l.version, cpu, total.FormatMemory(), l.cfg.ReadOnly))
+		ver := l.pm2Version
+		if ver != "" && transport != "" {
+			ver += " (" + transport + ")"
+		}
+		l.processView.SetContext(contextLine(l.hostname, ver, l.version, cpu, total.FormatMemory(), l.cfg.ReadOnly))
 		l.updateCrumbs()
 	})
 }
