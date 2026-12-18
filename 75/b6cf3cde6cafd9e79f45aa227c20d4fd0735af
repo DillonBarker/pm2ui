@@ -1,0 +1,51 @@
+.github/workflows/ci.yml
+  s_d8af3cd45f131f::t_c5d21e41a59e75 22-24
+README.md
+  s_d8af3cd45f131f::t_b907b829f9e1b4 17-18,120
+internal/model/history.go
+  s_d8af3cd45f131f::t_2d86c263b55196 1-53
+internal/model/process.go
+  s_d8af3cd45f131f::t_93e1a924d82a1a 225-226
+internal/model/process_test.go
+  s_d8af3cd45f131f::t_51e871c4b7645c 143-171
+internal/pm2/client.go
+  s_d8af3cd45f131f::t_75d61b0306f052 56,58-59,63,66-70,72-73
+internal/pm2/rpc_test.go
+  s_d8af3cd45f131f::t_ab219a82a2fc6f 328-336
+internal/pm2/types.go
+  s_d8af3cd45f131f::t_afc918df57df5e 46,68-71,74-101,136
+internal/pm2/types_test.go
+  s_d8af3cd45f131f::t_c519bcb8349187 6,79-96
+internal/ui/flash.go
+  s_d8af3cd45f131f::t_29cc5600d35d8d 44-45,48-49,52,54,61
+internal/ui/sparkline.go
+  s_d8af3cd45f131f::t_86196f1ec71197 1-21
+internal/ui/sparkline_test.go
+  s_d8af3cd45f131f::t_df84049729d761 1-18
+internal/ui/statusbar.go
+  s_d8af3cd45f131f::t_ef11461b55290c 72,74-75,77,79-81,94-96
+internal/view/describe.go
+  s_d8af3cd45f131f::t_1a8627e17337bd 11,13,18,28,33,74,83,106-141
+internal/view/layout.go
+  s_d8af3cd45f131f::t_d21ad0ee03cb0b 41,61-66,77-85,108,125-130,153-154,156-163,263,538,817,923-925,931-935,948-975,986,992-994,1007-1010,1013
+internal/view/layout_test.go
+  s_d8af3cd45f131f::t_7587ecc4f83a36 1-50
+internal/view/processes.go
+  s_d8af3cd45f131f::t_0c3cb8ed8464eb 558-561
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "75b6cf3cde6cafd9e79f45aa227c20d4fd0735af",
+  "prompts": {},
+  "sessions": {
+    "s_d8af3cd45f131f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "30a57ac7-d450-4010-94ef-df275648841d",
+        "model": "unknown"
+      },
+      "human_author": "Dillon Barker <barker.dill98@gmail.com>"
+    }
+  }
+}
