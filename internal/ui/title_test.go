@@ -36,6 +36,15 @@ func TestWindowTitle(t *testing.T) {
 			want: "pm2ui ●1 ✖api,worker",
 		},
 		{
+			name: "cluster instances named once",
+			procs: []pm2.Process{
+				proc("api", pm2.StatusErrored),
+				proc("api", pm2.StatusErrored),
+				proc("web", pm2.StatusOnline),
+			},
+			want: "pm2ui ●1 ✖api",
+		},
+		{
 			name:  "stopped uses pause marker",
 			procs: []pm2.Process{proc("api", pm2.StatusOnline), proc("web", pm2.StatusStopped)},
 			want:  "pm2ui ●1 ⏸web",

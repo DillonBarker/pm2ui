@@ -109,3 +109,24 @@ func TestLoadFrom_BadYAMLErrorsWithDefaults(t *testing.T) {
 		t.Errorf("cfg = %+v, want defaults on error", cfg)
 	}
 }
+
+func TestLoadFrom_LayoutAndReadOnly(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "config.yaml")
+	if err := os.WriteFile(path, []byte("layout: split\nreadOnly: true\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := loadFrom(path)
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !cfg.Split || !cfg.ReadOnly {
+		t.Errorf("Split=%v ReadOnly=%v, want both true", cfg.Split, cfg.ReadOnly)
+	}
+
+	if err := os.WriteFile(path, []byte("layout: sideways\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := loadFrom(path); err == nil {
+		t.Error("expected error for unknown layout")
+	}
+}

@@ -9,19 +9,19 @@ import (
 
 // Column defines a table column.
 type Column struct {
-	Title     string
-	Width     int
-	Expansion int
+	Title      string
+	Width      int
+	Expansion  int
 	AlignRight bool
 }
 
 // Table is a reusable table widget with j/k navigation and sort indicators.
 type Table struct {
 	*tview.Table
-	columns     []Column
-	sortCol     int
-	sortAsc     bool
-	onSelect    func(row int)
+	columns  []Column
+	sortCol  int
+	sortAsc  bool
+	onSelect func(row int)
 }
 
 // NewTable creates a new table widget.
@@ -46,6 +46,29 @@ func NewTable(columns []Column) *Table {
 	t.renderHeaders()
 
 	return t
+}
+
+// SetColumns replaces the column set (e.g. when an optional column appears).
+// It clears all rows when the set changes; callers re-render afterwards.
+func (t *Table) SetColumns(columns []Column) {
+	if sameColumns(t.columns, columns) {
+		return
+	}
+	t.columns = columns
+	t.Clear()
+	t.renderHeaders()
+}
+
+func sameColumns(a, b []Column) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
 }
 
 // SetSortIndicator updates the sort indicator on headers.

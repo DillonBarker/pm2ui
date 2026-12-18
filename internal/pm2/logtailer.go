@@ -59,18 +59,18 @@ type MultiLogTailer struct {
 	stopped bool
 }
 
-// NewMultiLogTailer creates a tailer that merges logs from all given processes.
-// Each process gets the full filter line budget.
-func NewMultiLogTailer(procs []Process, filter LogFilter) *MultiLogTailer {
+// NewMultiLogTailer creates a tailer that merges logs from all given sources
+// (see LogSources). Each source gets the full filter line budget.
+func NewMultiLogTailer(sources []LogSource, filter LogFilter) *MultiLogTailer {
 	mt := &MultiLogTailer{
 		filter:  filter,
 		stream:  LogBoth,
 		lines:   make(chan LogLine, 1000),
 		stopCh:  make(chan struct{}),
-		tailers: make(map[string]*LogTailer, len(procs)),
+		tailers: make(map[string]*LogTailer, len(sources)),
 	}
-	for _, p := range procs {
-		mt.tailers[p.Name] = NewLogTailer(p.PM2Env.PMOutLogPath, p.PM2Env.PMErrLogPath, filter)
+	for _, src := range sources {
+		mt.tailers[src.Label] = NewLogTailer(src.OutPath, src.ErrPath, filter)
 	}
 	return mt
 }
@@ -133,24 +133,24 @@ func (mt *MultiLogTailer) run(name string, t *LogTailer) {
 	}()
 }
 
-// Add begins tailing a new process without disturbing existing tailers.
-func (mt *MultiLogTailer) Add(p Process) {
+// Add begins tailing a new source without disturbing existing tailers.
+func (mt *MultiLogTailer) Add(src LogSource) {
 	mt.mu.Lock()
 	defer mt.mu.Unlock()
 	if mt.stopped {
 		return
 	}
-	if _, ok := mt.tailers[p.Name]; ok {
+	if _, ok := mt.tailers[src.Label]; ok {
 		return
 	}
-	t := NewLogTailer(p.PM2Env.PMOutLogPath, p.PM2Env.PMErrLogPath, mt.filter)
-	mt.tailers[p.Name] = t
+	t := NewLogTailer(src.OutPath, src.ErrPath, mt.filter)
+	mt.tailers[src.Label] = t
 	if mt.started {
-		mt.run(p.Name, t)
+		mt.run(src.Label, t)
 	}
 }
 
-// Remove stops tailing a process. Already-buffered lines are unaffected.
+// Remove stops tailing the source with the given label. Already-buffered lines are unaffected.
 func (mt *MultiLogTailer) Remove(name string) {
 	mt.mu.Lock()
 	defer mt.mu.Unlock()

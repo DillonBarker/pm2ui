@@ -1,6 +1,7 @@
 package model
 
 import (
+	"regexp"
 	"sort"
 	"strings"
 	"sync"
@@ -11,7 +12,6 @@ import (
 // SortColumn identifies a column for sorting.
 type SortColumn int
 
-// Values match table column order: NAME, STATUS, PID, CPU, MEM, ↺, UPTIME.
 const (
 	SortByName SortColumn = iota
 	SortByStatus
@@ -20,6 +20,7 @@ const (
 	SortByMem
 	SortByRestarts
 	SortByUptime
+	SortByID
 )
 
 // ProcessTableListener is called when the filtered/sorted view changes.
@@ -31,6 +32,7 @@ type ProcessTable struct {
 	raw       []pm2.Process
 	filtered  []pm2.Process
 	filter    string
+	matcher   func(string) bool // compiled from filter; nil = match all
 	namespace string
 	sortCol   SortColumn
 	sortAsc   bool
@@ -74,12 +76,63 @@ func (pt *ProcessTable) SetFilter(f string) {
 	pt.mu.Lock()
 	defer pt.mu.Unlock()
 	pt.filter = f
+	pt.matcher = CompileFilter(f)
 	pt.recompute()
 }
 
-// SetSort sets the sort column; toggles direction if same column.
+// CompileFilter turns a k9s-style filter into a name matcher: a
+// case-insensitive regex, inverted by a leading "!". An invalid regex falls
+// back to a literal substring match. Empty matches everything (nil).
+func CompileFilter(f string) func(string) bool {
+	invert := strings.HasPrefix(f, "!")
+	if invert {
+		f = f[1:]
+	}
+	if f == "" {
+		return nil
+	}
+	re, err := regexp.Compile("(?i)" + f)
+	if err != nil {
+		re = regexp.MustCompile("(?i)" + regexp.QuoteMeta(f))
+	}
+	return func(name string) bool { return re.MatchString(name) != invert }
+}
+
+// ByID returns the process with the given pm_id from the unfiltered list.
+func (pt *ProcessTable) ByID(id int) (pm2.Process, bool) {
+	pt.mu.RLock()
+	defer pt.mu.RUnlock()
+	for _, p := range pt.raw {
+		if p.PM2ID == id {
+			return p, true
+		}
+	}
+	return pm2.Process{}, false
+}
+
+// Namespaces returns the distinct non-empty namespaces, sorted.
+func (pt *ProcessTable) Namespaces() []string {
+	pt.mu.RLock()
+	defer pt.mu.RUnlock()
+	seen := map[string]bool{}
+	var out []string
+	for _, p := range pt.raw {
+		if ns := p.PM2Env.Namespace; ns != "" && !seen[ns] {
+			seen[ns] = true
+			out = append(out, ns)
+		}
+	}
+	sort.Strings(out)
+	return out
+}
+
+// SetSort sets the sort column; toggles direction if same column. Like
+// SetFilter it does NOT notify listeners: it is called from key handlers on
+// the event loop, and the listener's QueueUpdateDraw would block forever
+// there. Callers re-render directly.
 func (pt *ProcessTable) SetSort(col SortColumn) {
 	pt.mu.Lock()
+	defer pt.mu.Unlock()
 	if pt.sortCol == col {
 		pt.sortAsc = !pt.sortAsc
 	} else {
@@ -87,15 +140,6 @@ func (pt *ProcessTable) SetSort(col SortColumn) {
 		pt.sortAsc = true
 	}
 	pt.recompute()
-	filtered := make([]pm2.Process, len(pt.filtered))
-	copy(filtered, pt.filtered)
-	listeners := make([]ProcessTableListener, len(pt.listeners))
-	copy(listeners, pt.listeners)
-	pt.mu.Unlock()
-
-	for _, fn := range listeners {
-		fn(filtered)
-	}
 }
 
 // Filter returns the current filter string.
@@ -157,13 +201,12 @@ func (pt *ProcessTable) TotalCount() int {
 // recompute applies namespace scope, name filter and sort. Must be called
 // with mu held.
 func (pt *ProcessTable) recompute() {
-	lower := strings.ToLower(pt.filter)
 	pt.filtered = pt.filtered[:0]
 	for _, p := range pt.raw {
 		if pt.namespace != "" && p.PM2Env.Namespace != pt.namespace {
 			continue
 		}
-		if lower != "" && !strings.Contains(strings.ToLower(p.Name), lower) {
+		if pt.matcher != nil && !pt.matcher(p.Name) {
 			continue
 		}
 		pt.filtered = append(pt.filtered, p)
@@ -190,6 +233,8 @@ func (pt *ProcessTable) recompute() {
 			less = a.PM2Env.RestartTime < b.PM2Env.RestartTime
 		case SortByUptime:
 			less = a.Uptime() < b.Uptime()
+		case SortByID:
+			less = a.PM2ID < b.PM2ID
 		}
 		if !asc {
 			return !less

@@ -19,7 +19,16 @@ type Config struct {
 	SplitRatio       int           // logs pane weight vs process pane (1..5)
 	MouseEnabled     bool          // mouse support (wheel scroll, click select)
 	WindowTitle      bool          // set the terminal window/tab title to a status summary
+	Split            bool          // show table and logs side by side instead of drill-down
+	ReadOnly         bool          // disable every action that changes pm2 state
+	Namespace        string        // initial namespace scope ("" = all); CLI only
 }
+
+// Layout values for the config file.
+const (
+	LayoutDrillDown = "drilldown"
+	LayoutSplit     = "split"
+)
 
 // Default returns the built-in settings.
 func Default() Config {
@@ -46,6 +55,8 @@ type fileConfig struct {
 	SplitRatio       *int   `yaml:"splitRatio"`
 	MouseEnabled     *bool  `yaml:"mouseEnabled"`
 	WindowTitle      *bool  `yaml:"windowTitle"`
+	Layout           string `yaml:"layout"`
+	ReadOnly         *bool  `yaml:"readOnly"`
 }
 
 // Path returns the config file location: $XDG_CONFIG_HOME/pm2ui/config.yaml,
@@ -111,6 +122,16 @@ func loadFrom(path string) (Config, error) {
 	}
 	if fc.WindowTitle != nil {
 		cfg.WindowTitle = *fc.WindowTitle
+	}
+	switch fc.Layout {
+	case "", LayoutDrillDown:
+	case LayoutSplit:
+		cfg.Split = true
+	default:
+		return Default(), fmt.Errorf("layout: %q is not %q or %q", fc.Layout, LayoutDrillDown, LayoutSplit)
+	}
+	if fc.ReadOnly != nil {
+		cfg.ReadOnly = *fc.ReadOnly
 	}
 	if fc.LogBatchInterval != "" {
 		d, err := time.ParseDuration(fc.LogBatchInterval)

@@ -13,6 +13,7 @@ import (
 // StatusBar displays the k9s-style header with logo, info, and key hints.
 type StatusBar struct {
 	*tview.Flex
+	context  *tview.TextView
 	info     *tview.TextView
 	hints    *tview.TextView
 	hintList []KeyHint
@@ -31,16 +32,37 @@ func NewStatusBar() *StatusBar {
 	hints.SetDynamicColors(true)
 	hints.SetBackgroundColor(tcell.ColorDefault)
 	hints.SetTextColor(tcell.ColorDefault)
+	hints.SetWrap(true)
+	hints.SetWordWrap(true)
+	hints.SetBorderPadding(0, 0, 1, 0) // indent wrapped lines too
+
+	context := tview.NewTextView()
+	context.SetDynamicColors(true)
+	context.SetBackgroundColor(tcell.ColorDefault)
+	context.SetTextColor(tcell.ColorDefault)
 
 	flex := tview.NewFlex().SetDirection(tview.FlexRow).
+		AddItem(context, 0, 0, false). // hidden until SetContext
 		AddItem(info, 1, 0, false).
-		AddItem(hints, 1, 0, false)
+		AddItem(hints, 0, 1, false)
 
 	return &StatusBar{
-		Flex:  flex,
-		info:  info,
-		hints: hints,
+		Flex:    flex,
+		context: context,
+		info:    info,
+		hints:   hints,
 	}
+}
+
+// SetContext shows a k9s-style context line (host, versions, totals) above
+// the counts. Empty hides it.
+func (s *StatusBar) SetContext(text string) {
+	s.context.SetText(text)
+	h := 0
+	if text != "" {
+		h = 1
+	}
+	s.ResizeItem(s.context, h, 0)
 }
 
 // Update refreshes the status bar with current process counts.
@@ -69,11 +91,11 @@ func (s *StatusBar) Update(filtered []pm2.Process, total int, filter, ns string)
 		processCount, online, errored, stopped)
 
 	if ns != "" {
-		text += fmt.Sprintf("  ns: [aqua]%s[-]", ns)
+		text += fmt.Sprintf("  ns: [aqua]%s[-]", tview.Escape(ns))
 	}
 
 	if filter != "" {
-		text += fmt.Sprintf("  Filter: [aqua]%s[-]", filter)
+		text += fmt.Sprintf("  Filter: [aqua]%s[-]", tview.Escape(filter))
 	}
 
 	s.info.SetText(text)
@@ -99,9 +121,12 @@ func (s *StatusBar) renderHints() {
 	if s.dimmed {
 		keyColor, actionColor = "gray", "gray"
 	}
+	// Non-breaking spaces inside a hint keep "<key> action" together when
+	// the line word-wraps; plain spaces separate hints.
 	var parts []string
 	for _, h := range s.hintList {
-		parts = append(parts, fmt.Sprintf("[%s::b]<%s>[-::-] [%s]%s[-]", keyColor, h.Key, actionColor, h.Action))
+		action := strings.ReplaceAll(h.Action, " ", "\u00a0")
+		parts = append(parts, fmt.Sprintf("[%s::b]<%s>[-::-]\u00a0[%s]%s[-]", keyColor, h.Key, actionColor, action))
 	}
-	s.hints.SetText(" " + strings.Join(parts, "    "))
+	s.hints.SetText(strings.Join(parts, "   "))
 }

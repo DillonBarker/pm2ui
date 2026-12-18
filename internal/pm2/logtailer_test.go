@@ -293,7 +293,8 @@ func TestMultiTailer_FullBudgetPerProcess(t *testing.T) {
 		procs = append(procs, p)
 	}
 
-	mt := NewMultiLogTailer(procs, LogFilter{Mode: FilterLastN, Lines: 3})
+	srcs, _ := LogSources(procs)
+	mt := NewMultiLogTailer(srcs, LogFilter{Mode: FilterLastN, Lines: 3})
 	mt.Start()
 	defer mt.Stop()
 
@@ -315,14 +316,15 @@ func TestMultiTailer_AddRemove(t *testing.T) {
 	}
 	p1 := mkProc("first")
 
-	mt := NewMultiLogTailer([]Process{p1}, LogFilter{Mode: FilterTail})
+	srcs, _ := LogSources([]Process{p1})
+	mt := NewMultiLogTailer(srcs, LogFilter{Mode: FilterTail})
 	mt.Start()
 	defer mt.Stop()
 	time.Sleep(300 * time.Millisecond)
 
 	// A process added while running starts streaming.
 	p2 := mkProc("second")
-	mt.Add(p2)
+	mt.Add(LogSource{Label: p2.Name, OutPath: p2.PM2Env.PMOutLogPath})
 	time.Sleep(300 * time.Millisecond)
 	appendFile(t, p2.PM2Env.PMOutLogPath, "from-second\n")
 	got := collect(t, mt.Lines(), 1, 3*time.Second)
@@ -350,7 +352,8 @@ func TestMultiTailer_SetStream(t *testing.T) {
 	p.PM2Env.PMOutLogPath = out
 	p.PM2Env.PMErrLogPath = errPath
 
-	mt := NewMultiLogTailer([]Process{p}, LogFilter{Mode: FilterTail})
+	srcs, _ := LogSources([]Process{p})
+	mt := NewMultiLogTailer(srcs, LogFilter{Mode: FilterTail})
 	mt.Start()
 	defer mt.Stop()
 

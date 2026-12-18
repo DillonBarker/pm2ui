@@ -4,15 +4,20 @@ A terminal UI for [PM2](https://pm2.keymetrics.io/) — manage your processes wi
 
 ## Features
 
-- **Live process table** — status, PID, CPU, memory, restart count, uptime; sortable by any column
+- **k9s-style drill-down** — the process table owns the screen; `Enter` drills into logs, `Esc` comes back, with a breadcrumb trail. `v` toggles a side-by-side split view
+- **Live process table** — ID, name, namespace, mode, status, PID, CPU, memory, restarts, uptime; sortable by any column
+- **Cluster-aware** — every pm2 instance is its own row keyed by ID, so actions, selection and crash alerts target the instance you picked; per-instance logs show as `name#id`
 - **Streaming logs** — all services merged with per-service colors, or drill into one; survives `pm2 flush` and log rotation
 - **Log search** — case-insensitive regex with highlighted matches (`/`)
-- **Multi-select** — Space-select services to filter the log stream and run bulk restart/stop/delete
+- **Multi-select** — Space-select instances to filter the log stream and run bulk restart/reload/stop/delete
+- **Raw view** — the full `pm2 jlist` entry as JSON, including the process environment (`y`)
+- **Edit** — open a process's script in `$VISUAL`/`$EDITOR` without leaving the UI (`e`)
+- **Command mode** — `:restart api`, `:scale api 4`, `:logs worker`, `:ns prod`… with Tab completion and ↑/↓ history
+- **Read-only mode** — `--readonly` for looking around production safely
 - **Crash alerts** — flash notifications when a service errors or its restart count climbs
 - **Tab-title status** — terminal window/tab title tracks the whole set (`pm2ui ●6 ✖api,worker`), so a background tab still shows what's down
 - **Log tools** — pause, timestamped marks, fullscreen, save to file, history depth presets
 - **Describe view** — live per-process detail (script path, versions, log paths, stats)
-- **Namespaces** — scope the table to a pm2 namespace (`:ns`)
 - **Mouse support** and a `~/.config/pm2ui/config.yaml` for tuning
 
 ## Prerequisites
@@ -61,41 +66,54 @@ go build -o pm2ui .
 ## Usage
 
 ```sh
-pm2ui
+pm2ui                      # all processes
+pm2ui -n prod              # start scoped to the "prod" namespace
+pm2ui --readonly           # browse without being able to change anything
+pm2ui --split              # side-by-side table + logs
+pm2ui --refresh 1s         # poll pm2 every second
+pm2ui --version
 ```
 
-pm2ui connects to your local PM2 daemon and displays all running processes in an interactive table. Press `?` inside the app for the full key reference; `pm2ui --version` prints the version.
+pm2ui connects to your local PM2 daemon and displays all processes in an interactive table. Press `?` inside the app for the full key reference.
 
 ## Key Bindings
 
 ### Navigation
 
-| Key        | Action                 |
-|------------|------------------------|
-| `j` / `↓` | Move down              |
-| `k` / `↑` | Move up                |
-| `/`        | Filter by name         |
-| `Esc`      | Go back / clear filter |
+| Key           | Action                                                        |
+|---------------|---------------------------------------------------------------|
+| `j` / `↓`     | Move down                                                     |
+| `k` / `↑`     | Move up                                                       |
+| `Enter`       | Drill into logs (cursor row, or the Space selection)          |
+| `l`           | Logs (all services, or the Space selection)                   |
+| `Esc`         | Back one level / clear selection / clear filter               |
+| `v`           | Toggle split view (table and logs side by side)               |
+| `f`           | Fullscreen logs (split view)                                  |
+| `/`           | Filter — case-insensitive regex; a leading `!` inverts (`/!worker`) |
 
 ### Process Actions
 
-| Key     | Action                                           |
-|---------|--------------------------------------------------|
-| `Enter` | View logs for selected process                   |
-| `i`     | Describe process (live: paths, versions, stats)  |
-| `Space` | Toggle multi-select (filters logs, bulk actions) |
-| `u`     | Start stopped process(es)                        |
-| `r`     | Restart process(es)                              |
-| `s`     | Stop process(es)                                 |
-| `d`     | Delete process(es)                               |
+| Key      | Action                                                      |
+|----------|-------------------------------------------------------------|
+| `i`      | Describe process (live: paths, versions, stats)             |
+| `y`      | Raw pm2 entry as JSON, incl. env vars (`i`/`y` switch)      |
+| `Space`  | Toggle multi-select (cursor advances, so you can sweep)     |
+| `r`      | Restart (`--update-env`)                                    |
+| `ctrl+r` | Graceful reload (zero-downtime in cluster mode)             |
+| `u`      | Start stopped instance(s)                                   |
+| `s`      | Stop (confirms)                                             |
+| `d`      | Delete (confirms)                                           |
+| `e`      | Edit the script in `$VISUAL` / `$EDITOR`                    |
 
-With a Space-selection active, `u`/`r`/`s`/`d` act on **all selected**
-services (bulk restart of a whole group in one keypress, k9s-style).
+Rows are pm2 *instances*: the two instances of a cluster app are two rows,
+and `r` on one restarts only that one. With a Space-selection active,
+actions apply to **all selected** instances.
 
 ### Sorting (Process Table)
 
 | Key       | Action           |
 |-----------|------------------|
+| `Shift+I` | Sort by ID       |
 | `Shift+N` | Sort by name     |
 | `Shift+S` | Sort by status   |
 | `Shift+P` | Sort by PID      |
@@ -104,10 +122,12 @@ services (bulk restart of a whole group in one keypress, k9s-style).
 | `Shift+R` | Sort by restarts |
 | `Shift+U` | Sort by uptime   |
 
+Press the same key again to reverse.
+
 ### Log Viewer
 
-These keys work globally regardless of which panel has focus (except `/` and
-`S`, which act on logs only while the log panel is focused).
+These work whenever the logs are on screen (except `/` and `S`, which act
+on logs only while the log panel is focused).
 
 | Key | Action                                                   |
 |-----|----------------------------------------------------------|
@@ -119,15 +139,15 @@ These keys work globally regardless of which panel has focus (except `/` and
 | `w` | Toggle word wrap                                         |
 | `p` | Pause/resume log tailing (buffers while paused)          |
 | `T` | Toggle arrival timestamps                                |
-| `f` | Fullscreen logs                                          |
 | `S` | Save the log buffer to a file in the temp dir            |
 
 Scrolling up (`↑`, `PgUp`, `k`, `g`) pauses tailing automatically; jump back
 to the end (`G`, `End`) to resume. Logs survive `pm2 flush` and log rotation.
 
-In merged (all/multi) mode, lines are interleaved in arrival order — pm2 log
-files don't carry reliable timestamps, so use `T` to stamp lines as they
-arrive.
+In merged mode, lines are interleaved in arrival order — pm2 log files don't
+carry reliable timestamps, so use `T` to stamp lines as they arrive. Cluster
+instances that write separate files appear as `name#id`; instances sharing a
+file (`merge_logs`) appear once under the app name.
 
 ### Log History
 
@@ -147,26 +167,28 @@ view starts with 50 lines per service. Both are configurable
 
 ### Commands (`:`)
 
-Command mode opens from any pane; `Tab` completes commands and namespace
-names.
+Command mode opens from any pane. `Tab` / `→` completes commands, process
+names and namespaces; `↑` / `↓` walk the history.
 
-| Command        | Action                                    |
-|----------------|-------------------------------------------|
-| `:ns <name>`   | Scope table to a pm2 namespace (`:ns` clears) |
-| `:restart all` | Restart all processes                     |
-| `:stop all`    | Stop all processes                        |
-| `:reload all`  | Graceful reload (cluster mode)            |
-| `:save`        | Persist process list to disk              |
-| `:flush`       | Clear all log files                       |
-| `:q` / `:q!`   | Quit                                      |
+| Command                              | Action                                   |
+|--------------------------------------|------------------------------------------|
+| `:logs [name\|id]`                   | Logs for a process (or the selection)    |
+| `:procs`                             | Back to the process table                |
+| `:ns [name]`                         | Scope to a pm2 namespace (`:ns` clears)  |
+| `:restart\|reload\|start <name\|id\|all>` | Act on a name (all its instances), an ID, or everything |
+| `:stop\|delete <name\|id\|all>`       | Same, with confirmation                  |
+| `:scale <name> <n>`                  | Scale a cluster app to n instances       |
+| `:save`                              | Persist process list to disk             |
+| `:flush`                             | Clear all log files (confirms)           |
+| `:help`                              | Key reference                            |
+| `:q`                                 | Quit                                     |
 
 ### General
 
 | Key   | Action                    |
 |-------|---------------------------|
-| `l`   | Focus logs panel (scroll) |
-| `Esc` | Back to process list      |
 | `?`   | Toggle help               |
+| `:`   | Command mode              |
 
 The focused pane has an aqua border. Mouse is supported: click to focus a
 pane or select a row; wheel-up pauses tailing like keyboard scrolling.
@@ -187,7 +209,11 @@ logBatchInterval: 50ms # how often new log lines are flushed to screen
 splitRatio: 2          # width of the logs pane relative to the table (1-5)
 mouseEnabled: true     # click to focus/select, wheel scroll
 windowTitle: true      # summarise status in the terminal window/tab title
+layout: drilldown      # or "split" for side-by-side table + logs
+readOnly: false        # disable every action that changes pm2 state
 ```
+
+Command-line flags (`--readonly`, `--split`, `-n`, `--refresh`) override the file.
 
 Invalid config falls back to defaults and shows a warning on start.
 

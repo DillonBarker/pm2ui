@@ -28,6 +28,7 @@ func WindowTitle(procs []pm2.Process) string {
 	var online int
 	var errored bool
 	var down []string
+	seen := map[string]bool{} // cluster instances share a name; list it once
 	for _, p := range procs {
 		if p.PM2Env.Status == pm2.StatusOnline {
 			online++
@@ -36,7 +37,10 @@ func WindowTitle(procs []pm2.Process) string {
 		if p.PM2Env.Status == pm2.StatusErrored {
 			errored = true
 		}
-		down = append(down, p.Name)
+		if !seen[p.Name] {
+			seen[p.Name] = true
+			down = append(down, p.Name)
+		}
 	}
 
 	title := fmt.Sprintf("%s ●%d", base, online)

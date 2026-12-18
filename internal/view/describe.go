@@ -57,6 +57,7 @@ func describeText(p pm2.Process) string {
 		{"PID", fmt.Sprintf("%d", p.PID)},
 		{"PM2 ID", fmt.Sprintf("%d", p.PM2ID)},
 		{"Exec Mode", orDash(env.ExecMode)},
+		{"Instances", instancesLabel(env.Instances)},
 		{"Interpreter", orDash(esc(env.ExecInterpreter))},
 		{"Node Version", orDash(esc(env.NodeVersion))},
 		{"App Version", orDash(esc(env.Version))},
@@ -76,7 +77,7 @@ func describeText(p pm2.Process) string {
 	for _, r := range rows {
 		fmt.Fprintf(&b, "[yellow]%-14s[-] %s\n", r.label, r.value)
 	}
-	b.WriteString("\n[gray]Live — refreshes with each poll. Press Esc or i to close[-]")
+	b.WriteString("\n[gray]Live — refreshes with each poll. y shows the raw pm2 entry (incl. env). Esc or i closes.[-]")
 	return b.String()
 }
 
@@ -85,4 +86,16 @@ func orDash(s string) string {
 		return "-"
 	}
 	return s
+}
+
+// instancesLabel renders pm2_env.instances, which is a number or "max".
+func instancesLabel(v any) string {
+	switch n := v.(type) {
+	case nil:
+		return "-"
+	case float64:
+		return fmt.Sprintf("%d", int(n))
+	default:
+		return tview.Escape(fmt.Sprint(n))
+	}
 }

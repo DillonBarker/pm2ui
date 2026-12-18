@@ -64,7 +64,9 @@ type LogsView struct {
 	tailer          *pm2.LogTailer
 	multiTailer     *pm2.MultiLogTailer
 	process         pm2.Process
+	processLabel    string
 	allProcesses    []pm2.Process
+	sources         []pm2.LogSource
 	// selection holds the Space-selected service names shown as a display
 	// filter over the all-services stream (nil = show everything).
 	selection   []string
@@ -92,6 +94,7 @@ func NewLogsView(app *ui.App, cfg config.Config) *LogsView {
 	panel.SetMaxLines(cfg.MaxLogLines)
 	statusBar := ui.NewStatusBar()
 	statusBar.SetKeyHints([]ui.KeyHint{
+		{Key: "esc", Action: "back"},
 		{Key: "/", Action: "search"},
 		{Key: "m", Action: "mark"},
 		{Key: "c", Action: "clear"},
@@ -126,7 +129,7 @@ func NewLogsView(app *ui.App, cfg config.Config) *LogsView {
 	searchContainer.SetBackgroundColor(tcell.ColorDefault)
 
 	layout := tview.NewFlex().SetDirection(tview.FlexRow).
-		AddItem(statusBar, 2, 0, false).
+		AddItem(statusBar, 3, 0, false).
 		AddItem(searchContainer, 0, 0, false). // hidden until '/' opens it
 		AddItem(logFrame, 0, 1, true).
 		AddItem(panel.Indicator(), 1, 0, false)
@@ -228,17 +231,19 @@ func (lv *LogsView) effectiveFilter(mode logMode) pm2.LogFilter {
 func (lv *LogsView) ShowAll(procs []pm2.Process) {
 	lv.beginSession(logModeAll)
 	lv.allProcesses = procs
+	lv.sources, _ = pm2.LogSources(procs)
 	lv.updateHeader()
 
-	lv.multiTailer = pm2.NewMultiLogTailer(procs, lv.effectiveFilter(logModeAll))
+	lv.multiTailer = pm2.NewMultiLogTailer(lv.sources, lv.effectiveFilter(logModeAll))
 	lv.multiTailer.Start()
 	go lv.readLines(lv.gen, lv.multiTailer.Lines(), lv.readStopCh)
 }
 
-// ShowSingle starts tailing a single process.
-func (lv *LogsView) ShowSingle(proc pm2.Process) {
+// ShowSingle starts tailing a single process; label names it in the title.
+func (lv *LogsView) ShowSingle(proc pm2.Process, label string) {
 	lv.beginSession(logModeSingle)
 	lv.process = proc
+	lv.processLabel = label
 	lv.updateHeader()
 
 	lv.tailer = pm2.NewLogTailer(proc.PM2Env.PMOutLogPath, proc.PM2Env.PMErrLogPath, lv.effectiveFilter(logModeSingle))
@@ -254,18 +259,35 @@ func (lv *LogsView) ApplySelection(all []pm2.Process, selected []pm2.Process) {
 	if lv.currentMode != logModeAll || lv.multiTailer == nil {
 		lv.ShowAll(all)
 	}
+	_, labels := pm2.LogSources(all)
 	var names []string
+	seen := map[string]bool{}
 	for _, p := range selected {
-		names = append(names, p.Name)
+		if l, ok := labels[p.PM2ID]; ok && !seen[l] {
+			seen[l] = true
+			names = append(names, l)
+		}
 	}
 	lv.selection = names
 	lv.panel.SetServiceFilter(names)
 	lv.updateHeader()
 }
 
-// IsShowingSingle reports whether single-mode logs for name are active.
-func (lv *LogsView) IsShowingSingle(name string) bool {
-	return lv.currentMode == logModeSingle && lv.process.Name == name
+// IsShowingSingle reports whether single-mode logs for pm_id are active.
+func (lv *LogsView) IsShowingSingle(id int) bool {
+	return lv.currentMode == logModeSingle && lv.process.PM2ID == id
+}
+
+// Target describes what the panel shows, for breadcrumbs.
+func (lv *LogsView) Target() string {
+	switch {
+	case lv.currentMode == logModeSingle:
+		return lv.processLabel
+	case len(lv.selection) > 0:
+		return strings.Join(lv.selection, ",")
+	default:
+		return "all"
+	}
 }
 
 // UpdateProcessSet reconciles the all-services session with a new process
@@ -275,23 +297,29 @@ func (lv *LogsView) UpdateProcessSet(procs []pm2.Process) {
 	if lv.currentMode != logModeAll || lv.multiTailer == nil {
 		return
 	}
-	current := make(map[string]bool, len(lv.allProcesses))
-	for _, p := range lv.allProcesses {
-		current[p.Name] = true
+	sources, _ := pm2.LogSources(procs)
+	current := make(map[pm2.LogSource]bool, len(lv.sources))
+	for _, s := range lv.sources {
+		current[s] = true
 	}
-	next := make(map[string]bool, len(procs))
-	for _, p := range procs {
-		next[p.Name] = true
-		if !current[p.Name] {
-			lv.multiTailer.Add(p)
+	next := make(map[pm2.LogSource]bool, len(sources))
+	for _, s := range sources {
+		next[s] = true
+	}
+	// Remove first: a label whose files changed (e.g. a scaled cluster
+	// switching from "api" to "api#N") is re-added with its new paths.
+	for s := range current {
+		if !next[s] {
+			lv.multiTailer.Remove(s.Label)
 		}
 	}
-	for name := range current {
-		if !next[name] {
-			lv.multiTailer.Remove(name)
+	for _, s := range sources {
+		if !current[s] {
+			lv.multiTailer.Add(s)
 		}
 	}
 	lv.allProcesses = procs
+	lv.sources = sources
 }
 
 // beginSession tears down the previous tail session and prepares a new one.
@@ -437,7 +465,7 @@ func (lv *LogsView) restartCurrent() {
 			lv.panel.SetServiceFilter(selection)
 		}
 	case logModeSingle:
-		lv.ShowSingle(lv.process)
+		lv.ShowSingle(lv.process, lv.processLabel)
 	}
 }
 
@@ -459,12 +487,12 @@ func (lv *LogsView) updateHeader() {
 	switch lv.currentMode {
 	case logModeAll:
 		if len(lv.selection) > 0 {
-			lv.logFrame.SetTitle(fmt.Sprintf(" Logs — %s (%s) [%s] ", strings.Join(lv.selection, ", "), stream, label))
+			lv.logFrame.SetTitle(fmt.Sprintf(" Logs — %s (%s) [%s] ", tview.Escape(strings.Join(lv.selection, ", ")), stream, label))
 		} else {
 			lv.logFrame.SetTitle(fmt.Sprintf(" Logs — all services (%s) [%s] ", stream, label))
 		}
 	case logModeSingle:
-		lv.logFrame.SetTitle(fmt.Sprintf(" Logs — %s (%s) [%s] ", lv.process.Name, stream, label))
+		lv.logFrame.SetTitle(fmt.Sprintf(" Logs — %s (%s) [%s] ", tview.Escape(lv.processLabel), stream, label))
 	}
 	lv.logFrame.SetTitleColor(tcell.ColorAqua)
 }

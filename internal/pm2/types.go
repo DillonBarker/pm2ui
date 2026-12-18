@@ -1,6 +1,7 @@
 package pm2
 
 import (
+	"encoding/json"
 	"strconv"
 	"strings"
 	"time"
@@ -13,6 +14,9 @@ type Process struct {
 	PM2ID  int    `json:"pm_id"`
 	Monit  Monit  `json:"monit"`
 	PM2Env PM2Env `json:"pm2_env"`
+
+	// Raw is the process's full `pm2 jlist` entry, kept for the raw view.
+	Raw json.RawMessage `json:"-"`
 }
 
 // Monit holds resource usage metrics.
@@ -38,6 +42,19 @@ type PM2Env struct {
 	CreatedAt        int64  `json:"created_at"`
 	Version          string `json:"version"`
 	Autorestart      bool   `json:"autorestart"`
+	Instances        any    `json:"instances"` // number or "max"
+}
+
+// ModeLabel is the short exec mode for the table: "fork", or "cluster".
+func (p *Process) ModeLabel() string {
+	switch p.PM2Env.ExecMode {
+	case "cluster_mode":
+		return "cluster"
+	case "fork_mode", "":
+		return "fork"
+	default:
+		return strings.TrimSuffix(p.PM2Env.ExecMode, "_mode")
+	}
 }
 
 // StatusOnline is the PM2 status for a running process.
