@@ -1,0 +1,35 @@
+README.md
+  s_d8af3cd45f131f::t_74c7e661142ef0 21,215,218-228
+cmd/root.go
+  s_d8af3cd45f131f::t_577405f2467a1a 21,34,63-65
+cmd/root_test.go
+  s_d8af3cd45f131f::t_9423bee7ec8c45 12,17
+internal/config/config.go
+  s_d8af3cd45f131f::t_b3e635e247863f 23,45,62,139-141
+internal/pm2/client.go
+  s_d8af3cd45f131f::t_c53bb46652d4ea 10,19-33,35-42,45-54,56-70,99,101-105,123-124
+internal/pm2/integration_test.go
+  s_d8af3cd45f131f::t_30c72619b97e49 1-87
+internal/pm2/rpc.go
+  s_d8af3cd45f131f::t_c0593f3b3f95ce 1-346
+internal/pm2/rpc_test.go
+  s_d8af3cd45f131f::t_4abcff2fe9ecfc 1-327
+internal/view/layout.go
+  s_d8af3cd45f131f::t_842c1a69adb4d7 77,173-186,922,924-928
+---
+{
+  "schema_version": "authorship/3.0.0",
+  "git_ai_version": "1.7.8",
+  "base_commit_sha": "5beaa528b6d7028f2d3aa54792c7f1d7fdef9282",
+  "prompts": {},
+  "sessions": {
+    "s_d8af3cd45f131f": {
+      "agent_id": {
+        "tool": "claude",
+        "id": "30a57ac7-d450-4010-94ef-df275648841d",
+        "model": "unknown"
+      },
+      "human_author": "Dillon Barker <barker.dill98@gmail.com>"
+    }
+  }
+}
